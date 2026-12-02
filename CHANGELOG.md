@@ -3,6 +3,40 @@
 本仓库从上游 `dsh-buddy-checkin@0.4.1`（npm，2026-10-19 发布）分叉而来，版本号采用 `<上游版本>-r<修订>`。
 上游已在 npm 上标注「因个人精力有限，本项目已停止维护」，仓库匿名 404，`npm view` 的 `latest` 就是 0.4.1 —— 没有「等上游更新一版来适配」这条路。
 
+## 0.4.1-r2 — 2026-12-02
+
+维护性修订：不动 `lib/`（运行时字节不变），只修脚本与文档。适配宿主 `@deepseek-ai/dsh-desktop-runtime 0.2.2-rc.3`。
+
+**核查发现（当天实测）**
+
+- 本机装的是 **npm 的 `0.4.1`**，不是本仓库的 `r1`。它的 `node_modules/.../package.json` 里 peer 被**手工改过**（改成了 `… || >=0.2.1-rc.1 <0.3.0-0`），所以当前能用 —— 但 npm 上 0.4.1 的原文仍是枚举到 `0.2.1-rc.2` 的白名单。
+- 含义：这份补丁**只活在 `node_modules` 里**，任何一次 `pnpm install` / `pnpm update` 重新解包都会把它覆盖回枚举版 → 插件立刻被闸门判 rejected。`compatibility.json` 里 `"dsh-buddy-checkin@0.4.1"` 的豁免能兜住这一层，但它按 `包名@版本` 精确匹配，装上 `r1`/`r2` 后自动失效。
+- `lib/index.mjs`、`lib/client.js`、`cordis.patch.yml` 与本仓库 **逐字节一致** —— 代码层面没问题，问题全在元数据与安装来源。
+- 运行正常：`GET /buddy-checkin/status` → `200`、`status=ok`、`state=already`（今日已签到）、`balance=2767`。
+
+**改动**
+
+- `scripts/install-into-profile.mjs` 与 `dsh-workbuddy-connect` 分支同步，改成**外科式文本编辑**：
+  - 只替换 `dependencies["dsh-buddy-checkin"]` 引号内的值；`dsh.profile.bundles` 缺包名时**只插一行**；其余一行不动
+  - 原实现用 `JSON.parse` → `JSON.stringify` 整份重写 profile。对当前 profile 往返并不改键值/键序（实测逐字节相同），但会**吃掉 `//` 注释**、**重排人工格式**（`git diff` 变整文件重写）。既然只改一个字符串，就没理由整份重写
+  - 新增写前自检：除这两处外其余键值与 bundles 集合必须与原文一致，否则放弃写入
+  - `--dry-run` 现在真的不打包、不写文件（原实现会先 `pnpm pack`）
+  - 依赖必须已声明；缺了直接报错退出，不再静默追加
+  - `pnpm` 路径支持 `DSH_HARNESS_DIR` 覆盖；注释里补明本仓库 `.gitignore` 忽略 `dist/`（与 `dsh-workbuddy-connect` 相反）
+- `README.md`：适配目标改 `0.2.2-rc.3`；新增「为什么本机必须装本仓库，而不是 npm 上的 0.4.1」一节
+- `version` → `0.4.1-r2`
+
+**未改动**
+
+- `lib/`、`assets/`、`cordis.patch.yml` 一行未改，与 npm 0.4.1 逐字节一致
+- `peerDependencies` 范围**未再改动**（r1 已改对：`>=0.2.1-rc.1 <0.3.0-0`，实测 `0.2.2-rc.3` 通过、`0.3.0-rc.1` 拦下）
+
+**验证记录**
+
+- semver 复算（`includePrerelease: true`，与宿主 `evaluatePluginCompatibility()` 同参）：`0.2.1-rc.5` / `0.2.2-rc.1` / `0.2.2-rc.3` / `0.2.9` 全 true，`0.3.0-rc.1` false
+- 安装脚本：在真实 profile 的**副本**上跑 `--dry-run`，bundles 已含（不变）与缺一项（补入）两种情况各一次，自检均通过；真 profile 全程未被写入
+- 运行时：`GET /buddy-checkin/status` → 200、`status=ok`
+
 ## 0.4.1-r1 — 2026-11-01
 
 首个自维护版本，目标是让上游 0.4.1 在 **DSH `0.2.1-rc.5`** 上直接可用（不再依赖 profile 里的兼容豁免）。
